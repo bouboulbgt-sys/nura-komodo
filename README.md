@@ -54,8 +54,12 @@ de pmbootstrap (le mode strict supprime `chroot_native` et les
 `chroot_buildroot_*` entre deux paquets, puis échoue sur la recréation du lien
 `/lib/ld-musl-*.so.1` de crossdirect) :
 
-1. `pmbootstrap build --lax` préconstruit **tous** les paquets locaux (noyau,
-   firmwares, soc-google, modem, device…) sans zapper les buildroots.
+1. `pmbootstrap build --lax --arch aarch64` préconstruit **tous** les paquets
+   locaux (noyau, firmwares, soc-google, modem, device…) sans zapper les
+   buildroots. L'option `--arch aarch64` est obligatoire : sans elle,
+   pmbootstrap compile les paquets `all`/`noarch` (lpac, lpa-gtk…) pour
+   l'architecture native x86_64, et la dépendance `exynos-modem-lpa` (aarch64
+   uniquement) n'est plus résolue.
 2. `pmbootstrap install` tourne avec `build_pkgs_on_install = false` : il ne
    relance aucun build et se contente d'installer les paquets déjà compilés
    (dépôt local réindexé par `pmbootstrap index`).

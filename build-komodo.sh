@@ -119,8 +119,12 @@ log "Verification de la configuration"
 # Le mode strict (defaut de 'install') zappe les buildroots apres chaque
 # paquet ; cela casse la configuration crossdirect (lien
 # /lib/ld-musl-x86_64.so.1) et fait echouer l'installation.
-log "Preconstruction des paquets locaux (--lax)"
-"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax \
+# --arch aarch64 est indispensable : sans lui, pmbootstrap choisit l'arch
+# native x86_64 pour les paquets "all"/"noarch" (lpac, lpa-gtk, etc.). Or
+# lpa-gtk depend du sous-paquet exynos-modem-lpa, qui n'existe qu'en aarch64 :
+# la resolution echoue ("lpa-gtk: dependency not found: exynos-modem-lpa").
+log "Preconstruction des paquets locaux (--lax, arch aarch64)"
+"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax --arch aarch64 \
   linux-postmarketos-zumapro \
   firmware-google-komodo \
   soc-google \
