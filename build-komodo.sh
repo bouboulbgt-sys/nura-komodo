@@ -85,6 +85,9 @@ fi
 # pmbootstrap exige un remote nomme correspondant a l'URL officielle.
 # Le fork Trijal08 conserve ses paquets, on ajoute juste un remote "officiel".
 ( cd "$SRC/pmaports" && git remote add nura https://gitlab.nura.eco/nura/pmaports.git 2>/dev/null || true )
+# Utiliser le channels.cfg du fork directement (evite un fetch lourd du depot
+# officiel et garantit que le canal "edge" pointe bien sur la branche main).
+export PMB_CHANNELS_CFG="$SRC/pmaports/channels.cfg"
 
 log "Preparation du dossier de travail et de la config (non interactif)"
 mkdir -p "$WORK"
