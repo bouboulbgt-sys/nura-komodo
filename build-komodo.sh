@@ -40,11 +40,18 @@ command -v sudo >/dev/null || die "sudo est requis."
 
 log "Installation des dependances hote"
 if command -v apt-get >/dev/null; then
+  command -v add-apt-repository >/dev/null && sudo add-apt-repository -y universe >/dev/null 2>&1 || true
   sudo apt-get update -qq
   sudo apt-get install -y -qq \
     git python3 openssl tar util-linux kpartx procps curl ca-certificates \
-    xz-utils e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools \
-    qemu-user-static binfmt-support
+    xz-utils e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools
+  # qemu-user-static / binfmt-support : noms et disponibilite variables selon
+  # la version d'Ubuntu et les depots actives. On tente plusieurs variantes.
+  sudo apt-get install -y -qq qemu-user-static \
+    || sudo apt-get install -y -qq qemu-user \
+    || true
+  sudo apt-get install -y -qq binfmt-support || true
+  sudo systemctl restart systemd-binfmt 2>/dev/null || true
 elif command -v pacman >/dev/null; then
   sudo pacman -Sy --noconfirm --needed \
     git python openssl tar util-linux multipath-tools procps-ng curl xz \
