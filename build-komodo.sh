@@ -1,0 +1,135 @@
+#!/usr/bin/env bash
+#
+# Construit une image Nura pour le Google Pixel 9 Pro XL (google-komodo)
+# a partir du fork pmaports de Trijal08 (mainteneur du port).
+#
+# A executer sur une machine LINUX x86_64 (PAS WSL : pmbootstrap ne le
+# supporte pas). Le script utilise sudo pour les chroots/mounts.
+#
+# Variables d'environnement (toutes optionnelles) :
+#   OUT_DIR   dossier de sortie                     (defaut: ./out)
+#   UI        interface graphique                   (defaut: plasma-mobile)
+#   PASSWORD  mot de passe utilisateur/chiffrement  (defaut: 147147)
+#   FDE       1 pour chiffrer le disque             (defaut: 0)
+#   JOBS      parallelisme de compilation           (defaut: nproc)
+#   TZ        fuseau horaire                        (defaut: Europe/Paris)
+#   WORK      dossier de travail pmbootstrap        (defaut: ~/.local/var/pmbootstrap)
+#   SRC       dossier des clones git                (defaut: ~/komodo-build-src)
+#
+set -euo pipefail
+
+OUT_DIR="${OUT_DIR:-$PWD/out}"
+UI="${UI:-plasma-mobile}"
+PASSWORD="${PASSWORD:-147147}"
+FDE="${FDE:-0}"
+JOBS="${JOBS:-$(nproc)}"
+TZ="${TZ:-Europe/Paris}"
+WORK="${WORK:-$HOME/.local/var/pmbootstrap}"
+SRC="${SRC:-$HOME/komodo-build-src}"
+CONFIG="${CONFIG:-${XDG_CONFIG_HOME:-$HOME/.config}/pmbootstrap_v3.cfg}"
+PMAPORTS_REPO="${PMAPORTS_REPO:-https://github.com/Trijal08/pmaports.git}"
+PMAPORTS_BRANCH="${PMAPORTS_BRANCH:-main}"
+PMBOOTSTRAP_REPO="${PMBOOTSTRAP_REPO:-https://gitlab.nura.eco/nura/pmbootstrap.git}"
+
+log() { printf '\n\033[1;32m==> %s\033[0m\n' "$*"; }
+die() { printf '\n\033[1;31mERREUR: %s\033[0m\n' "$*" >&2; exit 1; }
+
+[ "$(uname -s)" = "Linux" ] || die "Ce script doit tourner sur Linux."
+[ "$(id -u)" -ne 0 ] || die "Ne pas lancer en root : pmbootstrap refuse. Utilise ton compte normal (sudo sera demande)."
+command -v sudo >/dev/null || die "sudo est requis."
+
+log "Installation des dependances hote"
+if command -v apt-get >/dev/null; then
+  sudo apt-get update -qq
+  sudo apt-get install -y -qq \
+    git python3 openssl tar util-linux kpartx procps curl ca-certificates \
+    xz-utils e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools \
+    qemu-user-static binfmt-support
+elif command -v pacman >/dev/null; then
+  sudo pacman -Sy --noconfirm --needed \
+    git python openssl tar util-linux multipath-tools procps-ng curl xz \
+    e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools qemu-user-static binfmt-qemu-static
+elif command -v dnf >/dev/null; then
+  sudo dnf install -y \
+    git python3 openssl tar util-linux kpartx procps-ng curl xz \
+    e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools qemu-user-static
+elif command -v apk >/dev/null; then
+  sudo apk add \
+    git python3 openssl tar util-linux multipath-tools procps curl xz \
+    e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools qemu-user-static
+else
+  die "Distribution non geree. Installe a la main : git python3 openssl tar util-linux kpartx procps curl xz e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools qemu-user-static"
+fi
+
+mkdir -p "$SRC" "$OUT_DIR"
+
+log "Recuperation de pmbootstrap"
+if [ ! -d "$SRC/pmbootstrap/.git" ]; then
+  git clone --depth=1 "$PMBOOTSTRAP_REPO" "$SRC/pmbootstrap"
+fi
+PMB="$SRC/pmbootstrap/pmbootstrap.py"
+chmod +x "$PMB"
+"$PMB" --version
+
+log "Recuperation du fork pmaports (Trijal08)"
+if [ ! -d "$SRC/pmaports/.git" ]; then
+  git clone --depth=1 --branch "$PMAPORTS_BRANCH" "$PMAPORTS_REPO" "$SRC/pmaports"
+fi
+
+log "Preparation du dossier de travail et de la config (non interactif)"
+mkdir -p "$WORK"
+printf '9\n' > "$WORK/version"
+mkdir -p "$(dirname "$CONFIG")"
+cat > "$CONFIG" <<EOF
+[pmbootstrap]
+aports = $SRC/pmaports
+device = google-komodo
+kernel = postmarketos-zumapro
+ui = $UI
+user = user
+hostname = komodo
+timezone = $TZ
+locale = en_US.UTF-8
+jobs = $JOBS
+work = $WORK
+build_pkgs_on_install = true
+
+[providers]
+
+[mirrors]
+EOF
+
+log "Verification de la configuration"
+"$PMB" -p "$SRC/pmaports" status || true
+
+log "Construction de l'image (patience : noyau LLVM/Rust + rootfs aarch64)"
+INSTALL_ARGS=(-p "$SRC/pmaports" -j "$JOBS" install --no-sshd --password "$PASSWORD")
+if [ "$FDE" = "1" ]; then
+  INSTALL_ARGS+=(--fde)
+fi
+"$PMB" "${INSTALL_ARGS[@]}"
+
+log "Export des artefacts"
+"$PMB" -p "$SRC/pmaports" export
+EXPORT_DIR="/tmp/postmarketOS-export"
+[ -d "$EXPORT_DIR" ] || die "Dossier d'export introuvable : $EXPORT_DIR"
+
+shopt -s nullglob
+copied=0
+for f in "$EXPORT_DIR"/*.img "$EXPORT_DIR"/boot.img "$EXPORT_DIR"/vmlinuz "$EXPORT_DIR"/initramfs; do
+  [ -e "$f" ] || continue
+  cp -v "$f" "$OUT_DIR"/
+  copied=$((copied + 1))
+done
+[ "$copied" -gt 0 ] || die "Aucun fichier exporte."
+
+log "Termine"
+ls -lh "$OUT_DIR"
+cat <<EOF
+
+Artefacts dans : $OUT_DIR
+  - boot.img   -> noyau + initramfs  (fastboot flash boot)
+  - *.img      -> image rootfs       (fastboot flash userdata)
+
+Mot de passe par defaut : $PASSWORD  (a changer immediatement apres le 1er boot)
+EOF
