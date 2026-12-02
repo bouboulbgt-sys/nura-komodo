@@ -44,7 +44,7 @@ if command -v apt-get >/dev/null; then
   sudo apt-get update -qq
   sudo apt-get install -y -qq \
     git python3 openssl tar util-linux kpartx procps curl ca-certificates \
-    xz-utils e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools
+    rsync xz-utils e2fsprogs xfsprogs btrfs-progs f2fs-tools dosfstools
   # qemu-user-static / binfmt-support : noms et disponibilite variables selon
   # la version d'Ubuntu et les depots actives. On tente plusieurs variantes.
   sudo apt-get install -y -qq qemu-user-static \
@@ -82,6 +82,9 @@ log "Recuperation du fork pmaports (Trijal08)"
 if [ ! -d "$SRC/pmaports/.git" ]; then
   git clone --depth=1 --branch "$PMAPORTS_BRANCH" "$PMAPORTS_REPO" "$SRC/pmaports"
 fi
+# pmbootstrap exige un remote nomme correspondant a l'URL officielle.
+# Le fork Trijal08 conserve ses paquets, on ajoute juste un remote "officiel".
+( cd "$SRC/pmaports" && git remote add nura https://gitlab.nura.eco/nura/pmaports.git 2>/dev/null || true )
 
 log "Preparation du dossier de travail et de la config (non interactif)"
 mkdir -p "$WORK"
