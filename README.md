@@ -47,6 +47,19 @@ chmod +x build-komodo.sh
 
 Les fichiers arrivent dans `./out/`.
 
+### Comment le script travaille
+
+Le script fait le build en deux temps, ce qui évite un bug de zap des chroots
+de pmbootstrap (le mode strict supprime `chroot_native` et les
+`chroot_buildroot_*` entre deux paquets, puis échoue sur la recréation du lien
+`/lib/ld-musl-*.so.1` de crossdirect) :
+
+1. `pmbootstrap build --lax` préconstruit **tous** les paquets locaux (noyau,
+   firmwares, soc-google, modem, device…) sans zapper les buildroots.
+2. `pmbootstrap install` tourne avec `build_pkgs_on_install = false` : il ne
+   relance aucun build et se contente d'installer les paquets déjà compilés
+   (dépôt local réindexé par `pmbootstrap index`).
+
 ## Flasher sur le téléphone
 
 Prérequis : bootloader déverrouillé (`fastboot flashing unlock`), `adb` et

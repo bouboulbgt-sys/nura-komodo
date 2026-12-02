@@ -105,7 +105,7 @@ timezone = $TZ
 locale = en_US.UTF-8
 jobs = $JOBS
 work = $WORK
-build_pkgs_on_install = true
+build_pkgs_on_install = false
 
 [providers]
 
@@ -114,6 +114,25 @@ EOF
 
 log "Verification de la configuration"
 "$PMB" -p "$SRC/pmaports" status || true
+
+# Preconstruire tous les paquets locaux en mode --lax.
+# Le mode strict (defaut de 'install') zappe les buildroots apres chaque
+# paquet ; cela casse la configuration crossdirect (lien
+# /lib/ld-musl-x86_64.so.1) et fait echouer l'installation.
+log "Preconstruction des paquets locaux (--lax)"
+"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax \
+  linux-postmarketos-zumapro \
+  firmware-google-komodo \
+  soc-google \
+  exynos-modem \
+  carrier-settings-tool \
+  lpac \
+  lpa-gtk \
+  modemmanager-samsung-sit \
+  device-google-komodo
+
+log "Mise a jour de l'index du depot local"
+"$PMB" -p "$SRC/pmaports" index
 
 log "Construction de l'image (patience : noyau LLVM/Rust + rootfs aarch64)"
 INSTALL_ARGS=(-p "$SRC/pmaports" -j "$JOBS" install --no-sshd --password "$PASSWORD")
@@ -124,14 +143,22 @@ fi
 
 log "Export des artefacts"
 "$PMB" -p "$SRC/pmaports" export
-EXPORT_DIR="/tmp/postmarketOS-export"
-[ -d "$EXPORT_DIR" ] || die "Dossier d'export introuvable : $EXPORT_DIR"
+EXPORT_DIR=""
+for c in \
+  "/tmp/postmarketOS-export" \
+  "$WORK/export" \
+  "$HOME/.local/var/pmbootstrap/export" \
+  "${XDG_CACHE_HOME:-$HOME/.cache}/pmbootstrap/export"; do
+  if [ -d "$c" ]; then EXPORT_DIR="$c"; break; fi
+done
+[ -n "$EXPORT_DIR" ] || die "Dossier d'export introuvable."
+log "Dossier d'export : $EXPORT_DIR"
 
 shopt -s nullglob
 copied=0
-for f in "$EXPORT_DIR"/*.img "$EXPORT_DIR"/boot.img "$EXPORT_DIR"/vmlinuz "$EXPORT_DIR"/initramfs; do
+for f in "$EXPORT_DIR"/*; do
   [ -e "$f" ] || continue
-  cp -v "$f" "$OUT_DIR"/
+  cp -Lv "$f" "$OUT_DIR"/
   copied=$((copied + 1))
 done
 [ "$copied" -gt 0 ] || die "Aucun fichier exporte."
