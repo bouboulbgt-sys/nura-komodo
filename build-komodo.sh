@@ -115,20 +115,43 @@ EOF
 log "Verification de la configuration"
 "$PMB" -p "$SRC/pmaports" status || true
 
-# Le paquet gcc d'Alpine edge ne fournit plus liblto_plugin.so, alors que
-# rustc passe -fuse-linker-plugin au linker via crossdirect. Sans ce correctif,
-# la compilation Rust echoue sur :
-#   gcc: fatal error: '-fuse-linker-plugin', but liblto_plugin.so not found
-# On ajoute -fno-use-linker-plugin a la fin de la ligne gcc du wrapper (apres
-# "$@", donc prioritaire sur le -fuse-linker-plugin de rustc).
-log "Correctif crossdirect (liblto_plugin.so absent de gcc edge)"
+# Le wrapper rust-qemu-linker de crossdirect pose deux problemes avec Rust :
+#  - rustc passe -fuse-linker-plugin mais le chemin qemu ne trouve pas
+#    liblto_plugin.so ("fatal error: '-fuse-linker-plugin', but ... not found") ;
+#  - le linker utilise ne voit pas sa libdir aarch64, d'ou :
+#      ld: cannot find crtbeginS.o / cannot find -lgcc
+# On reecrit le wrapper pour appeler explicitement le gcc aarch64 sous qemu,
+# avec un sysroot explicite, et sans plugin LTO (inutile pour Rust).
+log "Correctif crossdirect (linker Rust : gcc aarch64 explicite, sans plugin LTO)"
 "$PMB" -p "$SRC/pmaports" chroot --add crossdirect -- sh -c '
   f=/usr/lib/crossdirect/rust-qemu-linker
-  grep -q -- -fno-use-linker-plugin "$f" || \
-    sed -i "/^[[:space:]]*gcc .*@/ s|\$| -fno-use-linker-plugin|" "$f"
-  grep -q -- -fno-use-linker-plugin "$f" || { echo "PATCH CROSSDIRECT NON APPLIQUE"; exit 1; }
-  tail -n 3 "$f"
+  cat > "$f" <<"EOF"
+#!/bin/sh -e
+# Patched by the nura-komodo CI.
+LD_LIBRARY_PATH=/lib:/usr/lib exec /usr/bin/gcc --sysroot=/ "$@" -fno-use-linker-plugin
+EOF
+  chmod 755 "$f"
+  grep -q "/usr/bin/gcc" "$f" || { echo "PATCH CROSSDIRECT NON APPLIQUE"; exit 1; }
+  cat "$f"
 '
+
+# Diagnostics : identifie quel gcc est utilise et si ses fichiers de link
+# (crtbeginS.o, libgcc.a) sont visibles dans le buildroot aarch64.
+log "Diagnostics du linker aarch64"
+"$PMB" -p "$SRC/pmaports" chroot -b aarch64 --add build-base,libgcc-static -- sh -c '
+  set -x
+  ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/crtbeginS.o 2>&1 || true
+  ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/libgcc.a 2>&1 || true
+  ls -l /usr/libexec/gcc/aarch64-alpine-linux-musl/*/liblto_plugin.so 2>&1 || true
+  export PATH=/native/usr/lib/crossdirect/aarch64:$PATH
+  command -v gcc || true
+  /usr/bin/gcc --version 2>&1 | head -n 1 || true
+  /usr/bin/gcc -print-file-name=crtbeginS.o || true
+  /usr/bin/gcc -print-libgcc-file-name || true
+  echo "int main(){return 0;}" > /tmp/t.c
+  sh /usr/lib/crossdirect/rust-qemu-linker /tmp/t.c -o /tmp/t && echo DIAG_LINK_OK
+  /tmp/t && echo DIAG_RUN_OK
+' 2>&1 | tail -n 40 || true
 
 # Preconstruire tous les paquets locaux en mode --lax.
 # Le mode strict (defaut de 'install') zappe les buildroots apres chaque
