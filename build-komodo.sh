@@ -187,6 +187,20 @@ if [ "$FDE" = "1" ]; then
 fi
 "$PMB" "${INSTALL_ARGS[@]}"
 
+# pmbootstrap export ne produit pas vbmeta.img : c'est le flasher qui le cree
+# a la volee avec avbtool (--flags 2 = verification desactivee). On le genere
+# ici pour que le flash depuis Windows soit complet. Echec non bloquant : sans
+# vbmeta on peut quand meme flasher boot/vendor_boot/userdata, mais le
+# bootloader peut refuser de demarrer.
+log "Generation de vbmeta.img (verification desactivee)"
+VBMETA_OK=0
+if "$PMB" -p "$SRC/pmaports" chroot --add android-tools-avbtool -- \
+    avbtool make_vbmeta_image --flags 2 --padding_size 4096 --output /vbmeta.img; then
+  if [ -f "$WORK/chroot_native/vbmeta.img" ]; then
+    VBMETA_OK=1
+  fi
+fi
+
 log "Export des artefacts"
 "$PMB" -p "$SRC/pmaports" export
 EXPORT_DIR=""
@@ -200,14 +214,27 @@ done
 [ -n "$EXPORT_DIR" ] || die "Dossier d'export introuvable."
 log "Dossier d'export : $EXPORT_DIR"
 
+# pmbootstrap export cree aussi un dossier "dtbs/" : un "cp" sans -r echoue
+# dessus et, avec set -e, interrompt tout le script (c'etait la panne du run
+# 47180554107, alors que l'image etait deja construite).
 shopt -s nullglob
 copied=0
 for f in "$EXPORT_DIR"/*; do
-  [ -e "$f" ] || continue
-  cp -Lv "$f" "$OUT_DIR"/
-  copied=$((copied + 1))
+  if [ -d "$f" ]; then
+    cp -Lrv "$f" "$OUT_DIR"/
+  elif [ -e "$f" ]; then
+    cp -Lv "$f" "$OUT_DIR"/
+    copied=$((copied + 1))
+  fi
 done
 [ "$copied" -gt 0 ] || die "Aucun fichier exporte."
+
+# vbmeta.img est genere hors de EXPORT_DIR (dans le chroot natif).
+if [ "$VBMETA_OK" = "1" ]; then
+  cp -Lv "$WORK/chroot_native/vbmeta.img" "$OUT_DIR/vbmeta.img"
+else
+  log "ATTENTION: vbmeta.img non generee ; flash optionnel a faire a la main"
+fi
 
 log "Termine"
 ls -lh "$OUT_DIR"

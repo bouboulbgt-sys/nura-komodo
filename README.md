@@ -68,7 +68,7 @@ de pmbootstrap (le mode strict supprime `chroot_native` et les
 
 ### Correctifs spécifiques au port (crossdirect)
 
-Trois problèmes rencontrés en CI et corrigés dans le script :
+Cinq problèmes rencontrés en CI et corrigés dans le script :
 
 - **LTO** : `rustc` passe `-fuse-linker-plugin`, mais le chemin qemu de
   crossdirect ne trouve pas `liblto_plugin.so` → `gcc: fatal error:
@@ -85,6 +85,17 @@ Trois problèmes rencontrés en CI et corrigés dans le script :
   correctif `argv[0]` du fork (5.3.1-r2) ; les vérifications meson échouent avec
   `cc: fatal error: cannot execute 'cc1': posix_spawnp: No such file`. Le script
   reconstruit `crossdirect` pour x86_64 depuis le fork avant de l'installer.
+- **Dossier `dtbs/`** : `pmbootstrap export` crée un sous-dossier, et un `cp`
+  sans `-r` échouait dessus en interrompant la copie des artefacts (alors que
+  l'image était déjà construite). Le script copie désormais les dossiers
+  récursivement.
+
+### vbmeta
+
+`pmbootstrap export` ne produit pas `vbmeta.img` : c'est le flasher qui la
+génère à la volée (`avbtool make_vbmeta_image --flags 2 --padding_size 4096`,
+vérification désactivée). Le script la génère donc dans le chroot natif et la
+place dans `out/` (échec non bloquant, avec avertissement).
 
 ## Flasher sur le téléphone
 
@@ -93,15 +104,16 @@ Prérequis : bootloader déverrouillé (`fastboot flashing unlock`), `adb` et
 
 ```bash
 fastboot devices
+fastboot --disable-verity --disable-verification flash vbmeta vbmeta.img
 fastboot flash boot        boot.img
 fastboot flash vendor_boot vendor_boot.img
 fastboot flash userdata    google-komodo.img
 fastboot reboot
 ```
 
-Selon la version du port, `dtbo.img` et `vbmeta.img` sont aussi exportés ; le
-`vbmeta` se flashe avec `fastboot --disable-verity --disable-verification
-flash vbmeta vbmeta.img` (vérifie la procédure à jour sur le wiki du fork).
+`vbmeta.img` est généré par le script (voir plus haut). Si tu ne l'as pas,
+flashe au minimum `boot`, `vendor_boot` et `userdata` : sur ce port le
+bootloader peut alors refuser de démarrer à cause de la vérification AVB.
 
 ## Après le premier boot
 
