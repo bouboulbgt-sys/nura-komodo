@@ -115,6 +115,21 @@ EOF
 log "Verification de la configuration"
 "$PMB" -p "$SRC/pmaports" status || true
 
+# Le paquet gcc d'Alpine edge ne fournit plus liblto_plugin.so, alors que
+# rustc passe -fuse-linker-plugin au linker via crossdirect. Sans ce correctif,
+# la compilation Rust echoue sur :
+#   gcc: fatal error: '-fuse-linker-plugin', but liblto_plugin.so not found
+# On ajoute -fno-use-linker-plugin a la fin de la ligne gcc du wrapper (apres
+# "$@", donc prioritaire sur le -fuse-linker-plugin de rustc).
+log "Correctif crossdirect (liblto_plugin.so absent de gcc edge)"
+"$PMB" -p "$SRC/pmaports" chroot --add crossdirect -- sh -c '
+  f=/usr/lib/crossdirect/rust-qemu-linker
+  grep -q -- -fno-use-linker-plugin "$f" || \
+    sed -i "/^[[:space:]]*gcc .*@/ s|\$| -fno-use-linker-plugin|" "$f"
+  grep -q -- -fno-use-linker-plugin "$f" || { echo "PATCH CROSSDIRECT NON APPLIQUE"; exit 1; }
+  tail -n 3 "$f"
+'
+
 # Preconstruire tous les paquets locaux en mode --lax.
 # Le mode strict (defaut de 'install') zappe les buildroots apres chaque
 # paquet ; cela casse la configuration crossdirect (lien
