@@ -135,23 +135,33 @@ EOF
   cat "$f"
 '
 
-# Diagnostics : identifie quel gcc est utilise et si ses fichiers de link
-# (crtbeginS.o, libgcc.a) sont visibles dans le buildroot aarch64.
+# Diagnostics : verifie que le gcc aarch64 du buildroot trouve bien sa libdir
+# (le wrapper rust-qemu-linker l'appelle avec --sysroot=/ et sans plugin LTO).
+# Note : /native n'est monte que pendant un build crossdirect, donc on teste
+# directement la commande gcc equivalente.
 log "Diagnostics du linker aarch64"
 "$PMB" -p "$SRC/pmaports" chroot -b aarch64 --add build-base,libgcc-static -- sh -c '
   set -x
   ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/crtbeginS.o 2>&1 || true
   ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/libgcc.a 2>&1 || true
-  ls -l /usr/libexec/gcc/aarch64-alpine-linux-musl/*/liblto_plugin.so 2>&1 || true
-  export PATH=/native/usr/lib/crossdirect/aarch64:$PATH
-  command -v gcc || true
-  /usr/bin/gcc --version 2>&1 | head -n 1 || true
   /usr/bin/gcc -print-file-name=crtbeginS.o || true
   /usr/bin/gcc -print-libgcc-file-name || true
-  echo "int main(){return 0;}" > /tmp/t.c
-  sh /usr/lib/crossdirect/rust-qemu-linker /tmp/t.c -o /tmp/t && echo DIAG_LINK_OK
+  printf "int main(void){return 0;}\n" > /tmp/t.c
+  /usr/bin/gcc --sysroot=/ -fno-use-linker-plugin /tmp/t.c -o /tmp/t && echo DIAG_LINK_OK
   /tmp/t && echo DIAG_RUN_OK
 ' 2>&1 | tail -n 40 || true
+
+# Certains paquets sont marques "pmb:cross-native" (firmware-google-komodo) :
+# leur script de build tourne sur l'hote x86_64 et y execute ses outils
+# (carrier-settings-tool convertit les protobufs CarrierSettings). Il faut donc
+# aussi un binaire x86_64 dans le depot local, sinon l'installation des
+# makedepends natifs echoue :
+#   ERROR: unable to select packages: carrier-settings-tool (no such package)
+# Son arch="all" le rend installable des deux cotes, mais le dossier
+# packages/<canal>/x86_64 n'existe que si on y a construit quelque chose.
+log "Preconstruction de carrier-settings-tool pour x86_64 (outil hote)"
+"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax --arch x86_64 carrier-settings-tool
+"$PMB" -p "$SRC/pmaports" index
 
 # Preconstruire tous les paquets locaux en mode --lax.
 # Le mode strict (defaut de 'install') zappe les buildroots apres chaque
