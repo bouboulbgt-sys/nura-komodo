@@ -42,6 +42,24 @@ jobs:
           chmod +x build-komodo.sh
           ./build-komodo.sh
 
+      - name: Diagnostics en cas d'echec
+        if: failure()
+        run: |
+          echo "=== pmbootstrap log (fin) ==="
+          tail -n 800 "$HOME/.local/var/pmbootstrap/log.txt" 2>/dev/null || true
+          echo "=== logs de build locaux ==="
+          find "$HOME/.local/var/pmbootstrap" -maxdepth 5 -type f \( -name '*.log' -o -name 'log.txt' \) 2>/dev/null | head -n 30 || true
+          cp "$HOME/.local/var/pmbootstrap/log.txt" "$GITHUB_WORKSPACE/pmbootstrap-log.txt" 2>/dev/null || true
+
+      - name: Uploader le log pmbootstrap en cas d'echec
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pmbootstrap-log
+          path: pmbootstrap-log.txt
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Publier les artefacts
         uses: actions/upload-artifact@v4
         with:
