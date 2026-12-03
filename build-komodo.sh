@@ -115,6 +115,25 @@ EOF
 log "Verification de la configuration"
 "$PMB" -p "$SRC/pmaports" status || true
 
+# --- Outils hote x86_64 ---------------------------------------------------
+# 1) crossdirect : la version binaire des depots (5.3.1-r1) ne contient pas le
+#    correctif argv[0] present dans le fork pmaports (5.3.1-r2). Sans lui, le
+#    wrapper "cc" (utilise par meson pour ses verifications) transmet a gcc un
+#    argv[0] qui pointe vers /usr/lib/crossdirect, gcc ne trouve plus cc1 :
+#      cc: fatal error: cannot execute 'cc1': posix_spawnp: No such file ...
+#    On le reconstruit depuis le fork : le depot local fournit alors r2.
+# 2) carrier-settings-tool : firmware-google-komodo est "pmb:cross-native" et
+#    execute cet outil sur l'hote. Il faut donc un binaire x86_64 dans le
+#    depot local, sinon l'installation des makedepends natifs echoue :
+#      ERROR: unable to select packages: carrier-settings-tool (no such package)
+#    Son arch="all" le rend installable des deux cotes, mais le dossier
+#    packages/<canal>/x86_64 n'existe que si on y a construit quelque chose.
+log "Preconstruction des outils hote x86_64 (crossdirect, carrier-settings-tool)"
+"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax --arch x86_64 \
+  crossdirect \
+  carrier-settings-tool
+"$PMB" -p "$SRC/pmaports" index
+
 # Le wrapper rust-qemu-linker de crossdirect pose deux problemes avec Rust :
 #  - rustc passe -fuse-linker-plugin mais le chemin qemu ne trouve pas
 #    liblto_plugin.so ("fatal error: '-fuse-linker-plugin', but ... not found") ;
@@ -122,6 +141,9 @@ log "Verification de la configuration"
 #      ld: cannot find crtbeginS.o / cannot find -lgcc
 # On reecrit le wrapper pour appeler explicitement le gcc aarch64 sous qemu,
 # avec un sysroot explicite, et sans plugin LTO (inutile pour Rust).
+# Ce bloc vient APRES la preconstruction de crossdirect pour que "chroot
+# --add crossdirect" installe la r2 du depot local (et non la r1 des miroirs),
+# puis on remplace son rust-qemu-linker par notre version.
 log "Correctif crossdirect (linker Rust : gcc aarch64 explicite, sans plugin LTO)"
 "$PMB" -p "$SRC/pmaports" chroot --add crossdirect -- sh -c '
   f=/usr/lib/crossdirect/rust-qemu-linker
@@ -134,34 +156,6 @@ EOF
   grep -q "/usr/bin/gcc" "$f" || { echo "PATCH CROSSDIRECT NON APPLIQUE"; exit 1; }
   cat "$f"
 '
-
-# Diagnostics : verifie que le gcc aarch64 du buildroot trouve bien sa libdir
-# (le wrapper rust-qemu-linker l'appelle avec --sysroot=/ et sans plugin LTO).
-# Note : /native n'est monte que pendant un build crossdirect, donc on teste
-# directement la commande gcc equivalente.
-log "Diagnostics du linker aarch64"
-"$PMB" -p "$SRC/pmaports" chroot -b aarch64 --add build-base,libgcc-static -- sh -c '
-  set -x
-  ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/crtbeginS.o 2>&1 || true
-  ls -l /usr/lib/gcc/aarch64-alpine-linux-musl/*/libgcc.a 2>&1 || true
-  /usr/bin/gcc -print-file-name=crtbeginS.o || true
-  /usr/bin/gcc -print-libgcc-file-name || true
-  printf "int main(void){return 0;}\n" > /tmp/t.c
-  /usr/bin/gcc --sysroot=/ -fno-use-linker-plugin /tmp/t.c -o /tmp/t && echo DIAG_LINK_OK
-  /tmp/t && echo DIAG_RUN_OK
-' 2>&1 | tail -n 40 || true
-
-# Certains paquets sont marques "pmb:cross-native" (firmware-google-komodo) :
-# leur script de build tourne sur l'hote x86_64 et y execute ses outils
-# (carrier-settings-tool convertit les protobufs CarrierSettings). Il faut donc
-# aussi un binaire x86_64 dans le depot local, sinon l'installation des
-# makedepends natifs echoue :
-#   ERROR: unable to select packages: carrier-settings-tool (no such package)
-# Son arch="all" le rend installable des deux cotes, mais le dossier
-# packages/<canal>/x86_64 n'existe que si on y a construit quelque chose.
-log "Preconstruction de carrier-settings-tool pour x86_64 (outil hote)"
-"$PMB" -p "$SRC/pmaports" -j "$JOBS" build --lax --arch x86_64 carrier-settings-tool
-"$PMB" -p "$SRC/pmaports" index
 
 # Preconstruire tous les paquets locaux en mode --lax.
 # Le mode strict (defaut de 'install') zappe les buildroots apres chaque

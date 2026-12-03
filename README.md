@@ -54,15 +54,37 @@ de pmbootstrap (le mode strict supprime `chroot_native` et les
 `chroot_buildroot_*` entre deux paquets, puis échoue sur la recréation du lien
 `/lib/ld-musl-*.so.1` de crossdirect) :
 
-1. `pmbootstrap build --lax --arch aarch64` préconstruit **tous** les paquets
+1. `pmbootstrap build --lax --arch x86_64 carrier-settings-tool` préconstruit
+   l'outil qui tourne sur la machine de build (voir plus bas).
+2. `pmbootstrap build --lax --arch aarch64` préconstruit **tous** les paquets
    locaux (noyau, firmwares, soc-google, modem, device…) sans zapper les
    buildroots. L'option `--arch aarch64` est obligatoire : sans elle,
    pmbootstrap compile les paquets `all`/`noarch` (lpac, lpa-gtk…) pour
    l'architecture native x86_64, et la dépendance `exynos-modem-lpa` (aarch64
    uniquement) n'est plus résolue.
-2. `pmbootstrap install` tourne avec `build_pkgs_on_install = false` : il ne
+3. `pmbootstrap install` tourne avec `build_pkgs_on_install = false` : il ne
    relance aucun build et se contente d'installer les paquets déjà compilés
    (dépôt local réindexé par `pmbootstrap index`).
+
+### Correctifs spécifiques au port (crossdirect)
+
+Trois problèmes rencontrés en CI et corrigés dans le script :
+
+- **LTO** : `rustc` passe `-fuse-linker-plugin`, mais le chemin qemu de
+  crossdirect ne trouve pas `liblto_plugin.so` → `gcc: fatal error:
+  '-fuse-linker-plugin', but liblto_plugin.so not found`. Le wrapper
+  `rust-qemu-linker` est réécrit sans plugin LTO (inutile pour Rust).
+- **Libdir gcc** : le linker invoqué ne trouvait pas `crtbeginS.o` ni `-lgcc`
+  (mauvais `argv[0]`). Le wrapper appelle désormais explicitement
+  `/usr/bin/gcc --sysroot=/`.
+- **Outil hôte x86_64** : `firmware-google-komodo` est `pmb:cross-native` et
+  exécute `carrier-settings-tool` sur l'hôte x86_64. Comme c'est un paquet
+  `arch="all"`, il doit exister **aussi** dans le dépôt local `x86_64`, sinon :
+  `unable to select packages: carrier-settings-tool (no such package)`.
+- **crossdirect `cc1`** : le paquet binaire des miroirs (5.3.1-r1) n'a pas le
+  correctif `argv[0]` du fork (5.3.1-r2) ; les vérifications meson échouent avec
+  `cc: fatal error: cannot execute 'cc1': posix_spawnp: No such file`. Le script
+  reconstruit `crossdirect` pour x86_64 depuis le fork avant de l'installer.
 
 ## Flasher sur le téléphone
 
@@ -71,13 +93,15 @@ Prérequis : bootloader déverrouillé (`fastboot flashing unlock`), `adb` et
 
 ```bash
 fastboot devices
-fastboot flash boot      boot.img
-fastboot flash userdata  google-komodo.img
+fastboot flash boot        boot.img
+fastboot flash vendor_boot vendor_boot.img
+fastboot flash userdata    google-komodo.img
 fastboot reboot
 ```
 
-> Le nom exact de l'image rootfs peut varier : utilise le fichier `*.img`
-> présent dans `out/` (autre que `boot.img`).
+Selon la version du port, `dtbo.img` et `vbmeta.img` sont aussi exportés ; le
+`vbmeta` se flashe avec `fastboot --disable-verity --disable-verification
+flash vbmeta vbmeta.img` (vérifie la procédure à jour sur le wiki du fork).
 
 ## Après le premier boot
 
