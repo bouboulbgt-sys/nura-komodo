@@ -100,7 +100,17 @@ place dans `out/` (échec non bloquant, avec avertissement).
 ## Flasher sur le téléphone
 
 Prérequis : bootloader déverrouillé (`fastboot flashing unlock`), `adb` et
-`fastboot` installés, téléphone en mode fastboot (Volume bas + Power).
+`fastboot` **récents** (platform-tools Google, pas le vieux `C:\adb` : il ne
+connaît ni `--disable-verity` ni les slots A/B), téléphone en mode fastboot
+(Volume bas + Power).
+
+Sur Windows, le script `flash-komodo.ps1` fait tout (vérifications + flash) :
+
+```powershell
+powershell -ExecutionPolicy Bypass -File .\flash-komodo.ps1
+```
+
+Ou à la main :
 
 ```bash
 fastboot devices
