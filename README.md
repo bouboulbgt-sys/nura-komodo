@@ -97,6 +97,13 @@ génère à la volée (`avbtool make_vbmeta_image --flags 2 --padding_size 4096`
 vérification désactivée). Le script la génère donc dans le chroot natif et la
 place dans `out/` (échec non bloquant, avec avertissement).
 
+## Images publiées
+
+La première image construite est publiée dans
+[Releases](https://github.com/bouboulbgt-sys/nura-komodo/releases) : le rootfs
+est découpé en 3 parties (limite GitHub de 2 Gio/fichier), à réassembler avec
+`reassemble-komodo.ps1` (voir `RELEASE_NOTES_v2026.12.04.md`).
+
 ## Flasher sur le téléphone
 
 Prérequis : bootloader déverrouillé (`fastboot flashing unlock`), `adb` et
